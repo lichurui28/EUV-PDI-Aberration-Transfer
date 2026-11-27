@@ -1,0 +1,412 @@
+# ============================================================================
+# PDI pinhole — v20：孔径扫描 + 有限幅度 + 厚度补充（212 个 job，每个 5–10 分钟，共约 18–35 小时）
+# 取代 v19（v19 的内容全部包含在内，重新跑一遍；两批文件名前缀不同，不会混）。
+# 目的：第 4.4 节——简化模型（半矢量 BPM）离开基准点后是否仍准确，以及二阶展开在各孔径下能描述多大的输入幅度。
+#   Airy 斑直径 1.22λ/NA = 228.4 nm；孔径 d = 137.0 / 159.9 / 182.7 / 205.5 / 228.4 / 251.2 / 274.1 nm（d/Airy 0.6–1.2；
+#   基准 195 nm = 0.854 已有 v16 全部数据，不重跑，只在 job 0 做一致性检查）。
+#   作业分组（按优先级排序，中途停下也能先拿到前面的结果）：
+#     R  job 0              ：基准 d195 t150 零注入，检查本批次设置与 v16/v17 一致（1 个）
+#     I  job 1–21           ：7 个孔径零注入，Δz = 0、−200、+200 nm（本征像差与焦点斜率；21 个）
+#     S12 job 22–105        ：7 个孔径 × Z4、Z6、Z7、Z8、Z12、Z14 × ±12 mλ（H1、H2 提取，同 v16；84 个）
+#     T  job 106–127        ：基准孔径 d195，膜厚 t = 100、200 nm，零注入 + Z4、Z6、Z7、Z8、Z12 × ±12 mλ（22 个）
+#     S50 job 128–211       ：7 个孔径 × 6 个模式 × ±50 mλ（有限幅度检验：用 ±12 提取的 H1、H2 预测 50 mλ；84 个）
+#   模式选择：按第 3.4 节三类响应各取代表——一阶主导 Z4、Z6；二阶主导 Z7、Z8、Z14；三阶限制 Z12。
+# 设置与 v16/v17 完全相同（Cr，x 偏振，λ/12，精细区 640 nm，监视器 600 nm，conformal variant 1，
+#   平面波数每个 job 显式设为文件默认值、结束时恢复并保存）。每个 job 只改孔径 d、膜厚 t、焦点 Δz 和注入。
+# 符号约定：与 v8/v16/v17 相同，光瞳 p = exp(−i2πW)，表中 c 为"脚本约定"（正文 c = −c_脚本）。Δz 约定同 v9：focus_z = entrance_z − Δz。
+# 元数据：零注入 noll_inj = 0；单模式 noll_inj = j、c_signed = c；block_id = 20；d_target、thickness、delta_z、c_vec 存进 .mat。
+# 文件名 euv_PDItheory_v20_Dnnn_A<d/Airy×100>_n7100k2800_d<d取整>_t<t>_dz<Δz>_pol0_mon600.mat；
+#   已存在自动跳过；新建 STOP 文件可中途停止。
+# ============================================================================
+
+BC_PML = "PML";
+refinement_type = "conformal variant 1";
+lambda0 = 46.8e-9;  NA_beam = 0.25;  res = 501;
+wl_ratio = lambda0/13.5e-9;
+buffer = 10e-9*wl_ratio;  mesh_safety_margin = 5e-9*wl_ratio;
+dx_fixed = lambda0/12;  mo_dx_fixed = lambda0/8;  accuracy_fixed = 3;
+margin_lambda = 11;  FINE_SPAN = 640e-9;
+D_REF = 195e-9;  MON_HALF = 600e-9;
+file_prefix = "euv_PDItheory_v20";
+AIRY = 1.22*lambda0/NA_beam;
+NPW_NAME = "number of plane waves";   # 与 v12、v16 相同
+npw_default = -1;
+
+# ---------------- job table：每行 [id, d(nm), t(nm), Δz(nm), c4, c5, …, c15]（c 单位 mλ，脚本约定） ----------------
+J = [
+    0,  195.0,  150,     0,    0,    0,    0,    0,    0,    0,    0,    0,    0,    0,    0,    0;   # R 基准 d195 t150 零注入（与 v16/v17 一致性检查）
+    1,  137.0,  150,     0,    0,    0,    0,    0,    0,    0,    0,    0,    0,    0,    0,    0;   # I d/Airy 0.6 零注入 Δz=0
+    2,  159.9,  150,     0,    0,    0,    0,    0,    0,    0,    0,    0,    0,    0,    0,    0;   # I d/Airy 0.7 零注入 Δz=0
+    3,  182.7,  150,     0,    0,    0,    0,    0,    0,    0,    0,    0,    0,    0,    0,    0;   # I d/Airy 0.8 零注入 Δz=0
+    4,  205.5,  150,     0,    0,    0,    0,    0,    0,    0,    0,    0,    0,    0,    0,    0;   # I d/Airy 0.9 零注入 Δz=0
+    5,  228.4,  150,     0,    0,    0,    0,    0,    0,    0,    0,    0,    0,    0,    0,    0;   # I d/Airy 1.0 零注入 Δz=0
+    6,  251.2,  150,     0,    0,    0,    0,    0,    0,    0,    0,    0,    0,    0,    0,    0;   # I d/Airy 1.1 零注入 Δz=0
+    7,  274.1,  150,     0,    0,    0,    0,    0,    0,    0,    0,    0,    0,    0,    0,    0;   # I d/Airy 1.2 零注入 Δz=0
+    8,  137.0,  150,  -200,    0,    0,    0,    0,    0,    0,    0,    0,    0,    0,    0,    0;   # I d/Airy 0.6 零注入 Δz=-200
+    9,  137.0,  150,   200,    0,    0,    0,    0,    0,    0,    0,    0,    0,    0,    0,    0;   # I d/Airy 0.6 零注入 Δz=+200
+   10,  159.9,  150,  -200,    0,    0,    0,    0,    0,    0,    0,    0,    0,    0,    0,    0;   # I d/Airy 0.7 零注入 Δz=-200
+   11,  159.9,  150,   200,    0,    0,    0,    0,    0,    0,    0,    0,    0,    0,    0,    0;   # I d/Airy 0.7 零注入 Δz=+200
+   12,  182.7,  150,  -200,    0,    0,    0,    0,    0,    0,    0,    0,    0,    0,    0,    0;   # I d/Airy 0.8 零注入 Δz=-200
+   13,  182.7,  150,   200,    0,    0,    0,    0,    0,    0,    0,    0,    0,    0,    0,    0;   # I d/Airy 0.8 零注入 Δz=+200
+   14,  205.5,  150,  -200,    0,    0,    0,    0,    0,    0,    0,    0,    0,    0,    0,    0;   # I d/Airy 0.9 零注入 Δz=-200
+   15,  205.5,  150,   200,    0,    0,    0,    0,    0,    0,    0,    0,    0,    0,    0,    0;   # I d/Airy 0.9 零注入 Δz=+200
+   16,  228.4,  150,  -200,    0,    0,    0,    0,    0,    0,    0,    0,    0,    0,    0,    0;   # I d/Airy 1.0 零注入 Δz=-200
+   17,  228.4,  150,   200,    0,    0,    0,    0,    0,    0,    0,    0,    0,    0,    0,    0;   # I d/Airy 1.0 零注入 Δz=+200
+   18,  251.2,  150,  -200,    0,    0,    0,    0,    0,    0,    0,    0,    0,    0,    0,    0;   # I d/Airy 1.1 零注入 Δz=-200
+   19,  251.2,  150,   200,    0,    0,    0,    0,    0,    0,    0,    0,    0,    0,    0,    0;   # I d/Airy 1.1 零注入 Δz=+200
+   20,  274.1,  150,  -200,    0,    0,    0,    0,    0,    0,    0,    0,    0,    0,    0,    0;   # I d/Airy 1.2 零注入 Δz=-200
+   21,  274.1,  150,   200,    0,    0,    0,    0,    0,    0,    0,    0,    0,    0,    0,    0;   # I d/Airy 1.2 零注入 Δz=+200
+   22,  137.0,  150,     0,   12,    0,    0,    0,    0,    0,    0,    0,    0,    0,    0,    0;   # S12 d/Airy 0.6 Z4+12
+   23,  137.0,  150,     0,  -12,    0,    0,    0,    0,    0,    0,    0,    0,    0,    0,    0;   # S12 d/Airy 0.6 Z4-12
+   24,  137.0,  150,     0,    0,    0,   12,    0,    0,    0,    0,    0,    0,    0,    0,    0;   # S12 d/Airy 0.6 Z6+12
+   25,  137.0,  150,     0,    0,    0,  -12,    0,    0,    0,    0,    0,    0,    0,    0,    0;   # S12 d/Airy 0.6 Z6-12
+   26,  137.0,  150,     0,    0,    0,    0,   12,    0,    0,    0,    0,    0,    0,    0,    0;   # S12 d/Airy 0.6 Z7+12
+   27,  137.0,  150,     0,    0,    0,    0,  -12,    0,    0,    0,    0,    0,    0,    0,    0;   # S12 d/Airy 0.6 Z7-12
+   28,  137.0,  150,     0,    0,    0,    0,    0,   12,    0,    0,    0,    0,    0,    0,    0;   # S12 d/Airy 0.6 Z8+12
+   29,  137.0,  150,     0,    0,    0,    0,    0,  -12,    0,    0,    0,    0,    0,    0,    0;   # S12 d/Airy 0.6 Z8-12
+   30,  137.0,  150,     0,    0,    0,    0,    0,    0,    0,    0,    0,   12,    0,    0,    0;   # S12 d/Airy 0.6 Z12+12
+   31,  137.0,  150,     0,    0,    0,    0,    0,    0,    0,    0,    0,  -12,    0,    0,    0;   # S12 d/Airy 0.6 Z12-12
+   32,  137.0,  150,     0,    0,    0,    0,    0,    0,    0,    0,    0,    0,    0,   12,    0;   # S12 d/Airy 0.6 Z14+12
+   33,  137.0,  150,     0,    0,    0,    0,    0,    0,    0,    0,    0,    0,    0,  -12,    0;   # S12 d/Airy 0.6 Z14-12
+   34,  159.9,  150,     0,   12,    0,    0,    0,    0,    0,    0,    0,    0,    0,    0,    0;   # S12 d/Airy 0.7 Z4+12
+   35,  159.9,  150,     0,  -12,    0,    0,    0,    0,    0,    0,    0,    0,    0,    0,    0;   # S12 d/Airy 0.7 Z4-12
+   36,  159.9,  150,     0,    0,    0,   12,    0,    0,    0,    0,    0,    0,    0,    0,    0;   # S12 d/Airy 0.7 Z6+12
+   37,  159.9,  150,     0,    0,    0,  -12,    0,    0,    0,    0,    0,    0,    0,    0,    0;   # S12 d/Airy 0.7 Z6-12
+   38,  159.9,  150,     0,    0,    0,    0,   12,    0,    0,    0,    0,    0,    0,    0,    0;   # S12 d/Airy 0.7 Z7+12
+   39,  159.9,  150,     0,    0,    0,    0,  -12,    0,    0,    0,    0,    0,    0,    0,    0;   # S12 d/Airy 0.7 Z7-12
+   40,  159.9,  150,     0,    0,    0,    0,    0,   12,    0,    0,    0,    0,    0,    0,    0;   # S12 d/Airy 0.7 Z8+12
+   41,  159.9,  150,     0,    0,    0,    0,    0,  -12,    0,    0,    0,    0,    0,    0,    0;   # S12 d/Airy 0.7 Z8-12
+   42,  159.9,  150,     0,    0,    0,    0,    0,    0,    0,    0,    0,   12,    0,    0,    0;   # S12 d/Airy 0.7 Z12+12
+   43,  159.9,  150,     0,    0,    0,    0,    0,    0,    0,    0,    0,  -12,    0,    0,    0;   # S12 d/Airy 0.7 Z12-12
+   44,  159.9,  150,     0,    0,    0,    0,    0,    0,    0,    0,    0,    0,    0,   12,    0;   # S12 d/Airy 0.7 Z14+12
+   45,  159.9,  150,     0,    0,    0,    0,    0,    0,    0,    0,    0,    0,    0,  -12,    0;   # S12 d/Airy 0.7 Z14-12
+   46,  182.7,  150,     0,   12,    0,    0,    0,    0,    0,    0,    0,    0,    0,    0,    0;   # S12 d/Airy 0.8 Z4+12
+   47,  182.7,  150,     0,  -12,    0,    0,    0,    0,    0,    0,    0,    0,    0,    0,    0;   # S12 d/Airy 0.8 Z4-12
+   48,  182.7,  150,     0,    0,    0,   12,    0,    0,    0,    0,    0,    0,    0,    0,    0;   # S12 d/Airy 0.8 Z6+12
+   49,  182.7,  150,     0,    0,    0,  -12,    0,    0,    0,    0,    0,    0,    0,    0,    0;   # S12 d/Airy 0.8 Z6-12
+   50,  182.7,  150,     0,    0,    0,    0,   12,    0,    0,    0,    0,    0,    0,    0,    0;   # S12 d/Airy 0.8 Z7+12
+   51,  182.7,  150,     0,    0,    0,    0,  -12,    0,    0,    0,    0,    0,    0,    0,    0;   # S12 d/Airy 0.8 Z7-12
+   52,  182.7,  150,     0,    0,    0,    0,    0,   12,    0,    0,    0,    0,    0,    0,    0;   # S12 d/Airy 0.8 Z8+12
+   53,  182.7,  150,     0,    0,    0,    0,    0,  -12,    0,    0,    0,    0,    0,    0,    0;   # S12 d/Airy 0.8 Z8-12
+   54,  182.7,  150,     0,    0,    0,    0,    0,    0,    0,    0,    0,   12,    0,    0,    0;   # S12 d/Airy 0.8 Z12+12
+   55,  182.7,  150,     0,    0,    0,    0,    0,    0,    0,    0,    0,  -12,    0,    0,    0;   # S12 d/Airy 0.8 Z12-12
+   56,  182.7,  150,     0,    0,    0,    0,    0,    0,    0,    0,    0,    0,    0,   12,    0;   # S12 d/Airy 0.8 Z14+12
+   57,  182.7,  150,     0,    0,    0,    0,    0,    0,    0,    0,    0,    0,    0,  -12,    0;   # S12 d/Airy 0.8 Z14-12
+   58,  205.5,  150,     0,   12,    0,    0,    0,    0,    0,    0,    0,    0,    0,    0,    0;   # S12 d/Airy 0.9 Z4+12
+   59,  205.5,  150,     0,  -12,    0,    0,    0,    0,    0,    0,    0,    0,    0,    0,    0;   # S12 d/Airy 0.9 Z4-12
+   60,  205.5,  150,     0,    0,    0,   12,    0,    0,    0,    0,    0,    0,    0,    0,    0;   # S12 d/Airy 0.9 Z6+12
+   61,  205.5,  150,     0,    0,    0,  -12,    0,    0,    0,    0,    0,    0,    0,    0,    0;   # S12 d/Airy 0.9 Z6-12
+   62,  205.5,  150,     0,    0,    0,    0,   12,    0,    0,    0,    0,    0,    0,    0,    0;   # S12 d/Airy 0.9 Z7+12
+   63,  205.5,  150,     0,    0,    0,    0,  -12,    0,    0,    0,    0,    0,    0,    0,    0;   # S12 d/Airy 0.9 Z7-12
+   64,  205.5,  150,     0,    0,    0,    0,    0,   12,    0,    0,    0,    0,    0,    0,    0;   # S12 d/Airy 0.9 Z8+12
+   65,  205.5,  150,     0,    0,    0,    0,    0,  -12,    0,    0,    0,    0,    0,    0,    0;   # S12 d/Airy 0.9 Z8-12
+   66,  205.5,  150,     0,    0,    0,    0,    0,    0,    0,    0,    0,   12,    0,    0,    0;   # S12 d/Airy 0.9 Z12+12
+   67,  205.5,  150,     0,    0,    0,    0,    0,    0,    0,    0,    0,  -12,    0,    0,    0;   # S12 d/Airy 0.9 Z12-12
+   68,  205.5,  150,     0,    0,    0,    0,    0,    0,    0,    0,    0,    0,    0,   12,    0;   # S12 d/Airy 0.9 Z14+12
+   69,  205.5,  150,     0,    0,    0,    0,    0,    0,    0,    0,    0,    0,    0,  -12,    0;   # S12 d/Airy 0.9 Z14-12
+   70,  228.4,  150,     0,   12,    0,    0,    0,    0,    0,    0,    0,    0,    0,    0,    0;   # S12 d/Airy 1.0 Z4+12
+   71,  228.4,  150,     0,  -12,    0,    0,    0,    0,    0,    0,    0,    0,    0,    0,    0;   # S12 d/Airy 1.0 Z4-12
+   72,  228.4,  150,     0,    0,    0,   12,    0,    0,    0,    0,    0,    0,    0,    0,    0;   # S12 d/Airy 1.0 Z6+12
+   73,  228.4,  150,     0,    0,    0,  -12,    0,    0,    0,    0,    0,    0,    0,    0,    0;   # S12 d/Airy 1.0 Z6-12
+   74,  228.4,  150,     0,    0,    0,    0,   12,    0,    0,    0,    0,    0,    0,    0,    0;   # S12 d/Airy 1.0 Z7+12
+   75,  228.4,  150,     0,    0,    0,    0,  -12,    0,    0,    0,    0,    0,    0,    0,    0;   # S12 d/Airy 1.0 Z7-12
+   76,  228.4,  150,     0,    0,    0,    0,    0,   12,    0,    0,    0,    0,    0,    0,    0;   # S12 d/Airy 1.0 Z8+12
+   77,  228.4,  150,     0,    0,    0,    0,    0,  -12,    0,    0,    0,    0,    0,    0,    0;   # S12 d/Airy 1.0 Z8-12
+   78,  228.4,  150,     0,    0,    0,    0,    0,    0,    0,    0,    0,   12,    0,    0,    0;   # S12 d/Airy 1.0 Z12+12
+   79,  228.4,  150,     0,    0,    0,    0,    0,    0,    0,    0,    0,  -12,    0,    0,    0;   # S12 d/Airy 1.0 Z12-12
+   80,  228.4,  150,     0,    0,    0,    0,    0,    0,    0,    0,    0,    0,    0,   12,    0;   # S12 d/Airy 1.0 Z14+12
+   81,  228.4,  150,     0,    0,    0,    0,    0,    0,    0,    0,    0,    0,    0,  -12,    0;   # S12 d/Airy 1.0 Z14-12
+   82,  251.2,  150,     0,   12,    0,    0,    0,    0,    0,    0,    0,    0,    0,    0,    0;   # S12 d/Airy 1.1 Z4+12
+   83,  251.2,  150,     0,  -12,    0,    0,    0,    0,    0,    0,    0,    0,    0,    0,    0;   # S12 d/Airy 1.1 Z4-12
+   84,  251.2,  150,     0,    0,    0,   12,    0,    0,    0,    0,    0,    0,    0,    0,    0;   # S12 d/Airy 1.1 Z6+12
+   85,  251.2,  150,     0,    0,    0,  -12,    0,    0,    0,    0,    0,    0,    0,    0,    0;   # S12 d/Airy 1.1 Z6-12
+   86,  251.2,  150,     0,    0,    0,    0,   12,    0,    0,    0,    0,    0,    0,    0,    0;   # S12 d/Airy 1.1 Z7+12
+   87,  251.2,  150,     0,    0,    0,    0,  -12,    0,    0,    0,    0,    0,    0,    0,    0;   # S12 d/Airy 1.1 Z7-12
+   88,  251.2,  150,     0,    0,    0,    0,    0,   12,    0,    0,    0,    0,    0,    0,    0;   # S12 d/Airy 1.1 Z8+12
+   89,  251.2,  150,     0,    0,    0,    0,    0,  -12,    0,    0,    0,    0,    0,    0,    0;   # S12 d/Airy 1.1 Z8-12
+   90,  251.2,  150,     0,    0,    0,    0,    0,    0,    0,    0,    0,   12,    0,    0,    0;   # S12 d/Airy 1.1 Z12+12
+   91,  251.2,  150,     0,    0,    0,    0,    0,    0,    0,    0,    0,  -12,    0,    0,    0;   # S12 d/Airy 1.1 Z12-12
+   92,  251.2,  150,     0,    0,    0,    0,    0,    0,    0,    0,    0,    0,    0,   12,    0;   # S12 d/Airy 1.1 Z14+12
+   93,  251.2,  150,     0,    0,    0,    0,    0,    0,    0,    0,    0,    0,    0,  -12,    0;   # S12 d/Airy 1.1 Z14-12
+   94,  274.1,  150,     0,   12,    0,    0,    0,    0,    0,    0,    0,    0,    0,    0,    0;   # S12 d/Airy 1.2 Z4+12
+   95,  274.1,  150,     0,  -12,    0,    0,    0,    0,    0,    0,    0,    0,    0,    0,    0;   # S12 d/Airy 1.2 Z4-12
+   96,  274.1,  150,     0,    0,    0,   12,    0,    0,    0,    0,    0,    0,    0,    0,    0;   # S12 d/Airy 1.2 Z6+12
+   97,  274.1,  150,     0,    0,    0,  -12,    0,    0,    0,    0,    0,    0,    0,    0,    0;   # S12 d/Airy 1.2 Z6-12
+   98,  274.1,  150,     0,    0,    0,    0,   12,    0,    0,    0,    0,    0,    0,    0,    0;   # S12 d/Airy 1.2 Z7+12
+   99,  274.1,  150,     0,    0,    0,    0,  -12,    0,    0,    0,    0,    0,    0,    0,    0;   # S12 d/Airy 1.2 Z7-12
+  100,  274.1,  150,     0,    0,    0,    0,    0,   12,    0,    0,    0,    0,    0,    0,    0;   # S12 d/Airy 1.2 Z8+12
+  101,  274.1,  150,     0,    0,    0,    0,    0,  -12,    0,    0,    0,    0,    0,    0,    0;   # S12 d/Airy 1.2 Z8-12
+  102,  274.1,  150,     0,    0,    0,    0,    0,    0,    0,    0,    0,   12,    0,    0,    0;   # S12 d/Airy 1.2 Z12+12
+  103,  274.1,  150,     0,    0,    0,    0,    0,    0,    0,    0,    0,  -12,    0,    0,    0;   # S12 d/Airy 1.2 Z12-12
+  104,  274.1,  150,     0,    0,    0,    0,    0,    0,    0,    0,    0,    0,    0,   12,    0;   # S12 d/Airy 1.2 Z14+12
+  105,  274.1,  150,     0,    0,    0,    0,    0,    0,    0,    0,    0,    0,    0,  -12,    0;   # S12 d/Airy 1.2 Z14-12
+  106,  195.0,  100,     0,    0,    0,    0,    0,    0,    0,    0,    0,    0,    0,    0,    0;   # T t=100 零注入
+  107,  195.0,  100,     0,   12,    0,    0,    0,    0,    0,    0,    0,    0,    0,    0,    0;   # T t=100 Z4+12
+  108,  195.0,  100,     0,  -12,    0,    0,    0,    0,    0,    0,    0,    0,    0,    0,    0;   # T t=100 Z4-12
+  109,  195.0,  100,     0,    0,    0,   12,    0,    0,    0,    0,    0,    0,    0,    0,    0;   # T t=100 Z6+12
+  110,  195.0,  100,     0,    0,    0,  -12,    0,    0,    0,    0,    0,    0,    0,    0,    0;   # T t=100 Z6-12
+  111,  195.0,  100,     0,    0,    0,    0,   12,    0,    0,    0,    0,    0,    0,    0,    0;   # T t=100 Z7+12
+  112,  195.0,  100,     0,    0,    0,    0,  -12,    0,    0,    0,    0,    0,    0,    0,    0;   # T t=100 Z7-12
+  113,  195.0,  100,     0,    0,    0,    0,    0,   12,    0,    0,    0,    0,    0,    0,    0;   # T t=100 Z8+12
+  114,  195.0,  100,     0,    0,    0,    0,    0,  -12,    0,    0,    0,    0,    0,    0,    0;   # T t=100 Z8-12
+  115,  195.0,  100,     0,    0,    0,    0,    0,    0,    0,    0,    0,   12,    0,    0,    0;   # T t=100 Z12+12
+  116,  195.0,  100,     0,    0,    0,    0,    0,    0,    0,    0,    0,  -12,    0,    0,    0;   # T t=100 Z12-12
+  117,  195.0,  200,     0,    0,    0,    0,    0,    0,    0,    0,    0,    0,    0,    0,    0;   # T t=200 零注入
+  118,  195.0,  200,     0,   12,    0,    0,    0,    0,    0,    0,    0,    0,    0,    0,    0;   # T t=200 Z4+12
+  119,  195.0,  200,     0,  -12,    0,    0,    0,    0,    0,    0,    0,    0,    0,    0,    0;   # T t=200 Z4-12
+  120,  195.0,  200,     0,    0,    0,   12,    0,    0,    0,    0,    0,    0,    0,    0,    0;   # T t=200 Z6+12
+  121,  195.0,  200,     0,    0,    0,  -12,    0,    0,    0,    0,    0,    0,    0,    0,    0;   # T t=200 Z6-12
+  122,  195.0,  200,     0,    0,    0,    0,   12,    0,    0,    0,    0,    0,    0,    0,    0;   # T t=200 Z7+12
+  123,  195.0,  200,     0,    0,    0,    0,  -12,    0,    0,    0,    0,    0,    0,    0,    0;   # T t=200 Z7-12
+  124,  195.0,  200,     0,    0,    0,    0,    0,   12,    0,    0,    0,    0,    0,    0,    0;   # T t=200 Z8+12
+  125,  195.0,  200,     0,    0,    0,    0,    0,  -12,    0,    0,    0,    0,    0,    0,    0;   # T t=200 Z8-12
+  126,  195.0,  200,     0,    0,    0,    0,    0,    0,    0,    0,    0,   12,    0,    0,    0;   # T t=200 Z12+12
+  127,  195.0,  200,     0,    0,    0,    0,    0,    0,    0,    0,    0,  -12,    0,    0,    0;   # T t=200 Z12-12
+  128,  137.0,  150,     0,   50,    0,    0,    0,    0,    0,    0,    0,    0,    0,    0,    0;   # S50 d/Airy 0.6 Z4+50
+  129,  137.0,  150,     0,  -50,    0,    0,    0,    0,    0,    0,    0,    0,    0,    0,    0;   # S50 d/Airy 0.6 Z4-50
+  130,  137.0,  150,     0,    0,    0,   50,    0,    0,    0,    0,    0,    0,    0,    0,    0;   # S50 d/Airy 0.6 Z6+50
+  131,  137.0,  150,     0,    0,    0,  -50,    0,    0,    0,    0,    0,    0,    0,    0,    0;   # S50 d/Airy 0.6 Z6-50
+  132,  137.0,  150,     0,    0,    0,    0,   50,    0,    0,    0,    0,    0,    0,    0,    0;   # S50 d/Airy 0.6 Z7+50
+  133,  137.0,  150,     0,    0,    0,    0,  -50,    0,    0,    0,    0,    0,    0,    0,    0;   # S50 d/Airy 0.6 Z7-50
+  134,  137.0,  150,     0,    0,    0,    0,    0,   50,    0,    0,    0,    0,    0,    0,    0;   # S50 d/Airy 0.6 Z8+50
+  135,  137.0,  150,     0,    0,    0,    0,    0,  -50,    0,    0,    0,    0,    0,    0,    0;   # S50 d/Airy 0.6 Z8-50
+  136,  137.0,  150,     0,    0,    0,    0,    0,    0,    0,    0,    0,   50,    0,    0,    0;   # S50 d/Airy 0.6 Z12+50
+  137,  137.0,  150,     0,    0,    0,    0,    0,    0,    0,    0,    0,  -50,    0,    0,    0;   # S50 d/Airy 0.6 Z12-50
+  138,  137.0,  150,     0,    0,    0,    0,    0,    0,    0,    0,    0,    0,    0,   50,    0;   # S50 d/Airy 0.6 Z14+50
+  139,  137.0,  150,     0,    0,    0,    0,    0,    0,    0,    0,    0,    0,    0,  -50,    0;   # S50 d/Airy 0.6 Z14-50
+  140,  159.9,  150,     0,   50,    0,    0,    0,    0,    0,    0,    0,    0,    0,    0,    0;   # S50 d/Airy 0.7 Z4+50
+  141,  159.9,  150,     0,  -50,    0,    0,    0,    0,    0,    0,    0,    0,    0,    0,    0;   # S50 d/Airy 0.7 Z4-50
+  142,  159.9,  150,     0,    0,    0,   50,    0,    0,    0,    0,    0,    0,    0,    0,    0;   # S50 d/Airy 0.7 Z6+50
+  143,  159.9,  150,     0,    0,    0,  -50,    0,    0,    0,    0,    0,    0,    0,    0,    0;   # S50 d/Airy 0.7 Z6-50
+  144,  159.9,  150,     0,    0,    0,    0,   50,    0,    0,    0,    0,    0,    0,    0,    0;   # S50 d/Airy 0.7 Z7+50
+  145,  159.9,  150,     0,    0,    0,    0,  -50,    0,    0,    0,    0,    0,    0,    0,    0;   # S50 d/Airy 0.7 Z7-50
+  146,  159.9,  150,     0,    0,    0,    0,    0,   50,    0,    0,    0,    0,    0,    0,    0;   # S50 d/Airy 0.7 Z8+50
+  147,  159.9,  150,     0,    0,    0,    0,    0,  -50,    0,    0,    0,    0,    0,    0,    0;   # S50 d/Airy 0.7 Z8-50
+  148,  159.9,  150,     0,    0,    0,    0,    0,    0,    0,    0,    0,   50,    0,    0,    0;   # S50 d/Airy 0.7 Z12+50
+  149,  159.9,  150,     0,    0,    0,    0,    0,    0,    0,    0,    0,  -50,    0,    0,    0;   # S50 d/Airy 0.7 Z12-50
+  150,  159.9,  150,     0,    0,    0,    0,    0,    0,    0,    0,    0,    0,    0,   50,    0;   # S50 d/Airy 0.7 Z14+50
+  151,  159.9,  150,     0,    0,    0,    0,    0,    0,    0,    0,    0,    0,    0,  -50,    0;   # S50 d/Airy 0.7 Z14-50
+  152,  182.7,  150,     0,   50,    0,    0,    0,    0,    0,    0,    0,    0,    0,    0,    0;   # S50 d/Airy 0.8 Z4+50
+  153,  182.7,  150,     0,  -50,    0,    0,    0,    0,    0,    0,    0,    0,    0,    0,    0;   # S50 d/Airy 0.8 Z4-50
+  154,  182.7,  150,     0,    0,    0,   50,    0,    0,    0,    0,    0,    0,    0,    0,    0;   # S50 d/Airy 0.8 Z6+50
+  155,  182.7,  150,     0,    0,    0,  -50,    0,    0,    0,    0,    0,    0,    0,    0,    0;   # S50 d/Airy 0.8 Z6-50
+  156,  182.7,  150,     0,    0,    0,    0,   50,    0,    0,    0,    0,    0,    0,    0,    0;   # S50 d/Airy 0.8 Z7+50
+  157,  182.7,  150,     0,    0,    0,    0,  -50,    0,    0,    0,    0,    0,    0,    0,    0;   # S50 d/Airy 0.8 Z7-50
+  158,  182.7,  150,     0,    0,    0,    0,    0,   50,    0,    0,    0,    0,    0,    0,    0;   # S50 d/Airy 0.8 Z8+50
+  159,  182.7,  150,     0,    0,    0,    0,    0,  -50,    0,    0,    0,    0,    0,    0,    0;   # S50 d/Airy 0.8 Z8-50
+  160,  182.7,  150,     0,    0,    0,    0,    0,    0,    0,    0,    0,   50,    0,    0,    0;   # S50 d/Airy 0.8 Z12+50
+  161,  182.7,  150,     0,    0,    0,    0,    0,    0,    0,    0,    0,  -50,    0,    0,    0;   # S50 d/Airy 0.8 Z12-50
+  162,  182.7,  150,     0,    0,    0,    0,    0,    0,    0,    0,    0,    0,    0,   50,    0;   # S50 d/Airy 0.8 Z14+50
+  163,  182.7,  150,     0,    0,    0,    0,    0,    0,    0,    0,    0,    0,    0,  -50,    0;   # S50 d/Airy 0.8 Z14-50
+  164,  205.5,  150,     0,   50,    0,    0,    0,    0,    0,    0,    0,    0,    0,    0,    0;   # S50 d/Airy 0.9 Z4+50
+  165,  205.5,  150,     0,  -50,    0,    0,    0,    0,    0,    0,    0,    0,    0,    0,    0;   # S50 d/Airy 0.9 Z4-50
+  166,  205.5,  150,     0,    0,    0,   50,    0,    0,    0,    0,    0,    0,    0,    0,    0;   # S50 d/Airy 0.9 Z6+50
+  167,  205.5,  150,     0,    0,    0,  -50,    0,    0,    0,    0,    0,    0,    0,    0,    0;   # S50 d/Airy 0.9 Z6-50
+  168,  205.5,  150,     0,    0,    0,    0,   50,    0,    0,    0,    0,    0,    0,    0,    0;   # S50 d/Airy 0.9 Z7+50
+  169,  205.5,  150,     0,    0,    0,    0,  -50,    0,    0,    0,    0,    0,    0,    0,    0;   # S50 d/Airy 0.9 Z7-50
+  170,  205.5,  150,     0,    0,    0,    0,    0,   50,    0,    0,    0,    0,    0,    0,    0;   # S50 d/Airy 0.9 Z8+50
+  171,  205.5,  150,     0,    0,    0,    0,    0,  -50,    0,    0,    0,    0,    0,    0,    0;   # S50 d/Airy 0.9 Z8-50
+  172,  205.5,  150,     0,    0,    0,    0,    0,    0,    0,    0,    0,   50,    0,    0,    0;   # S50 d/Airy 0.9 Z12+50
+  173,  205.5,  150,     0,    0,    0,    0,    0,    0,    0,    0,    0,  -50,    0,    0,    0;   # S50 d/Airy 0.9 Z12-50
+  174,  205.5,  150,     0,    0,    0,    0,    0,    0,    0,    0,    0,    0,    0,   50,    0;   # S50 d/Airy 0.9 Z14+50
+  175,  205.5,  150,     0,    0,    0,    0,    0,    0,    0,    0,    0,    0,    0,  -50,    0;   # S50 d/Airy 0.9 Z14-50
+  176,  228.4,  150,     0,   50,    0,    0,    0,    0,    0,    0,    0,    0,    0,    0,    0;   # S50 d/Airy 1.0 Z4+50
+  177,  228.4,  150,     0,  -50,    0,    0,    0,    0,    0,    0,    0,    0,    0,    0,    0;   # S50 d/Airy 1.0 Z4-50
+  178,  228.4,  150,     0,    0,    0,   50,    0,    0,    0,    0,    0,    0,    0,    0,    0;   # S50 d/Airy 1.0 Z6+50
+  179,  228.4,  150,     0,    0,    0,  -50,    0,    0,    0,    0,    0,    0,    0,    0,    0;   # S50 d/Airy 1.0 Z6-50
+  180,  228.4,  150,     0,    0,    0,    0,   50,    0,    0,    0,    0,    0,    0,    0,    0;   # S50 d/Airy 1.0 Z7+50
+  181,  228.4,  150,     0,    0,    0,    0,  -50,    0,    0,    0,    0,    0,    0,    0,    0;   # S50 d/Airy 1.0 Z7-50
+  182,  228.4,  150,     0,    0,    0,    0,    0,   50,    0,    0,    0,    0,    0,    0,    0;   # S50 d/Airy 1.0 Z8+50
+  183,  228.4,  150,     0,    0,    0,    0,    0,  -50,    0,    0,    0,    0,    0,    0,    0;   # S50 d/Airy 1.0 Z8-50
+  184,  228.4,  150,     0,    0,    0,    0,    0,    0,    0,    0,    0,   50,    0,    0,    0;   # S50 d/Airy 1.0 Z12+50
+  185,  228.4,  150,     0,    0,    0,    0,    0,    0,    0,    0,    0,  -50,    0,    0,    0;   # S50 d/Airy 1.0 Z12-50
+  186,  228.4,  150,     0,    0,    0,    0,    0,    0,    0,    0,    0,    0,    0,   50,    0;   # S50 d/Airy 1.0 Z14+50
+  187,  228.4,  150,     0,    0,    0,    0,    0,    0,    0,    0,    0,    0,    0,  -50,    0;   # S50 d/Airy 1.0 Z14-50
+  188,  251.2,  150,     0,   50,    0,    0,    0,    0,    0,    0,    0,    0,    0,    0,    0;   # S50 d/Airy 1.1 Z4+50
+  189,  251.2,  150,     0,  -50,    0,    0,    0,    0,    0,    0,    0,    0,    0,    0,    0;   # S50 d/Airy 1.1 Z4-50
+  190,  251.2,  150,     0,    0,    0,   50,    0,    0,    0,    0,    0,    0,    0,    0,    0;   # S50 d/Airy 1.1 Z6+50
+  191,  251.2,  150,     0,    0,    0,  -50,    0,    0,    0,    0,    0,    0,    0,    0,    0;   # S50 d/Airy 1.1 Z6-50
+  192,  251.2,  150,     0,    0,    0,    0,   50,    0,    0,    0,    0,    0,    0,    0,    0;   # S50 d/Airy 1.1 Z7+50
+  193,  251.2,  150,     0,    0,    0,    0,  -50,    0,    0,    0,    0,    0,    0,    0,    0;   # S50 d/Airy 1.1 Z7-50
+  194,  251.2,  150,     0,    0,    0,    0,    0,   50,    0,    0,    0,    0,    0,    0,    0;   # S50 d/Airy 1.1 Z8+50
+  195,  251.2,  150,     0,    0,    0,    0,    0,  -50,    0,    0,    0,    0,    0,    0,    0;   # S50 d/Airy 1.1 Z8-50
+  196,  251.2,  150,     0,    0,    0,    0,    0,    0,    0,    0,    0,   50,    0,    0,    0;   # S50 d/Airy 1.1 Z12+50
+  197,  251.2,  150,     0,    0,    0,    0,    0,    0,    0,    0,    0,  -50,    0,    0,    0;   # S50 d/Airy 1.1 Z12-50
+  198,  251.2,  150,     0,    0,    0,    0,    0,    0,    0,    0,    0,    0,    0,   50,    0;   # S50 d/Airy 1.1 Z14+50
+  199,  251.2,  150,     0,    0,    0,    0,    0,    0,    0,    0,    0,    0,    0,  -50,    0;   # S50 d/Airy 1.1 Z14-50
+  200,  274.1,  150,     0,   50,    0,    0,    0,    0,    0,    0,    0,    0,    0,    0,    0;   # S50 d/Airy 1.2 Z4+50
+  201,  274.1,  150,     0,  -50,    0,    0,    0,    0,    0,    0,    0,    0,    0,    0,    0;   # S50 d/Airy 1.2 Z4-50
+  202,  274.1,  150,     0,    0,    0,   50,    0,    0,    0,    0,    0,    0,    0,    0,    0;   # S50 d/Airy 1.2 Z6+50
+  203,  274.1,  150,     0,    0,    0,  -50,    0,    0,    0,    0,    0,    0,    0,    0,    0;   # S50 d/Airy 1.2 Z6-50
+  204,  274.1,  150,     0,    0,    0,    0,   50,    0,    0,    0,    0,    0,    0,    0,    0;   # S50 d/Airy 1.2 Z7+50
+  205,  274.1,  150,     0,    0,    0,    0,  -50,    0,    0,    0,    0,    0,    0,    0,    0;   # S50 d/Airy 1.2 Z7-50
+  206,  274.1,  150,     0,    0,    0,    0,    0,   50,    0,    0,    0,    0,    0,    0,    0;   # S50 d/Airy 1.2 Z8+50
+  207,  274.1,  150,     0,    0,    0,    0,    0,  -50,    0,    0,    0,    0,    0,    0,    0;   # S50 d/Airy 1.2 Z8-50
+  208,  274.1,  150,     0,    0,    0,    0,    0,    0,    0,    0,    0,   50,    0,    0,    0;   # S50 d/Airy 1.2 Z12+50
+  209,  274.1,  150,     0,    0,    0,    0,    0,    0,    0,    0,    0,  -50,    0,    0,    0;   # S50 d/Airy 1.2 Z12-50
+  210,  274.1,  150,     0,    0,    0,    0,    0,    0,    0,    0,    0,    0,    0,   50,    0;   # S50 d/Airy 1.2 Z14+50
+  211,  274.1,  150,     0,    0,    0,    0,    0,    0,    0,    0,    0,    0,    0,  -50,    0    # S50 d/Airy 1.2 Z14-50
+];
+n_total = size(J,1);
+?"=== PDI aperture/amplitude/thickness scan v20 : " + num2str(n_total) + " jobs ===";
+
+n_run=0; n_skip=0; n_fail=0; abort_flag=0;
+
+for (ij=1:n_total) {
+ if (abort_flag==0) { if (fileexists("STOP")) { abort_flag=1; ?"STOP file detected."; } }
+ if (abort_flag==0) {
+
+  job_id=J(ij,1); d_target=J(ij,2)*1e-9; thickness=J(ij,3)*1e-9; delta_z=J(ij,4)*1e-9; c_vec=J(ij,5:16)*1e-3;   # c4..c15，单位 λ
+  n_mat=0.71; k_mat=0.28; pol_ang=0; use_scalar=0; use_pec=0;
+  block_id=20; mesh_div=12; ell_e=1; fine_span=FINE_SPAN; npw_mult=0;
+  # 注入类型：0 个非零 → 零注入；1 个 → 单模式；≥ 2 个 → 多模式（分析脚本据此区分）
+  nnz=0; j_one=0; c_one=0; c_max=0;
+  for (q=1:12) { if (abs(c_vec(q)) > 0) { nnz=nnz+1; j_one=q+3; c_one=c_vec(q); if (abs(c_vec(q)) > c_max) { c_max=abs(c_vec(q)); } } }
+  if (nnz==0) { noll_inj=0;  c_signed=0; }
+  if (nnz==1) { noll_inj=j_one; c_signed=c_one; }
+  if (nnz>=2) { noll_inj=-2; c_signed=c_max; }
+  dx_fixed = lambda0/mesh_div;  mo_dx_fixed = 1.5*dx_fixed;
+  a=d_target/2; monitor_half_fixed=MON_HALF; xshift=0;
+
+  if (use_pec) { mtag="PEC"; } else { mtag="n"+num2str(round(n_mat*1e4))+"k"+num2str(round(k_mat*1e4)); }
+  jtag = num2str(job_id); if (job_id < 100) { jtag = "0" + jtag; } if (job_id < 10) { jtag = "0" + jtag; }
+  atag = num2str(round(100*d_target/AIRY)); if (round(100*d_target/AIRY) < 100) { atag = "0" + atag; }
+  fname = file_prefix + "_D" + jtag + "_A" + atag + "_" + mtag + "_d" + num2str(round(d_target*1e9)) + "_t" + num2str(round(thickness*1e9)) + "_dz" + num2str(round(delta_z*1e9)) + "_pol0_mon" + num2str(round(monitor_half_fixed*1e9)) + ".mat";
+
+  if (fileexists(fname)) { n_skip=n_skip+1; ?"skip: " + fname; } else {
+
+   switchtolayout;
+
+   # ---------- domain（同 v8）----------
+   domain_xy = 2*(monitor_half_fixed*sqrt(2) + 250e-9);
+   if (domain_xy < 2.2e-6) { domain_xy = 2.2e-6; }
+   z_margin = margin_lambda*lambda0;
+   z_min_boundary = -(thickness/2 + z_margin);
+   z_max_boundary =   thickness/2 + z_margin;
+   domain_z_span = z_max_boundary - z_min_boundary;
+   entrance_z = -thickness/2;
+   setnamed("FDTD","x span",domain_xy); setnamed("FDTD","y span",domain_xy);
+   setnamed("FDTD","z span",domain_z_span);
+   setnamed("FDTD","x",0); setnamed("FDTD","y",0); setnamed("FDTD","z",(z_max_boundary+z_min_boundary)/2);
+   setnamed("FDTD","mesh accuracy",accuracy_fixed); setnamed("FDTD","mesh refinement",refinement_type);
+   setnamed("FDTD","x min bc",BC_PML); setnamed("FDTD","x max bc",BC_PML);
+   setnamed("FDTD","y min bc",BC_PML); setnamed("FDTD","y max bc",BC_PML);
+   setnamed("FDTD","z min bc",BC_PML); setnamed("FDTD","z max bc",BC_PML);
+
+   # ---------- 材料 ----------
+   if (use_pec) {
+     setnamed("rectangle","material","PEC (Perfect Electrical Conductor)");
+   } else {
+     matname = "PDI_" + mtag;
+     if (materialexists(matname) == 0) {
+       mt = addmaterial("(n,k) Material");
+       setmaterial(mt,"name",matname);
+       setmaterial(matname,"Refractive Index",n_mat);
+       setmaterial(matname,"Imaginary Refractive Index",k_mat);
+     }
+     setnamed("rectangle","material",matname);
+   }
+   ?"job " + num2str(job_id) + ": membrane material = " + getnamed("rectangle","material");
+
+   # ---------- 结构（同 v8）----------
+   setnamed("rectangle","x span",domain_xy*1.2); setnamed("rectangle","y span",domain_xy*1.2);
+   setnamed("rectangle","x",0); setnamed("rectangle","y",0); setnamed("rectangle","z",0);
+   setnamed("rectangle","z span",thickness); setnamed("rectangle","enabled",1);
+   if (ell_e == 1) {
+     setnamed("circle","make ellipsoid",0); setnamed("circle","radius",a);
+   } else {
+     setnamed("circle","make ellipsoid",1);
+     setnamed("circle","radius",a/sqrt(ell_e));      # x 半轴
+     setnamed("circle","radius 2",a*sqrt(ell_e));    # y 半轴
+   }
+   setnamed("circle","z span",thickness);
+   setnamed("circle","x",0); setnamed("circle","y",0); setnamed("circle","z",0);
+   setnamed("circle","enabled",1);
+
+   # ---------- 光瞳（同 v17）----------
+   n_pupil=501;
+   ux_pupil=linspace(-NA_beam,NA_beam,n_pupil); uy_pupil=linspace(-NA_beam,NA_beam,n_pupil);
+   Ux_pupil=meshgridx(ux_pupil,uy_pupil); Uy_pupil=meshgridy(ux_pupil,uy_pupil);
+   aperture_mask=(sqrt(Ux_pupil^2+Uy_pupil^2) <= NA_beam);
+   Xn=Ux_pupil/NA_beam; Yn=Uy_pupil/NA_beam; r2=Xn^2+Yn^2;
+   S3=sqrt(3); S6=sqrt(6); S8=sqrt(8); S5=sqrt(5); S10=sqrt(10);
+   # 多模式同时注入：W = Σ c_j Z_j
+   W = 0*Xn;
+   W = W + c_vec(1)*S3*(2*r2-1);                    # Z4
+   W = W + c_vec(2)*S6*2*Xn*Yn;                     # Z5
+   W = W + c_vec(3)*S6*(Xn^2-Yn^2);                 # Z6
+   W = W + c_vec(4)*S8*(3*r2-2)*Yn;                 # Z7
+   W = W + c_vec(5)*S8*(3*r2-2)*Xn;                 # Z8
+   W = W + c_vec(6)*S8*(3*Xn^2*Yn-Yn^3);            # Z9
+   W = W + c_vec(7)*S8*(Xn^3-3*Xn*Yn^2);            # Z10
+   W = W + c_vec(8)*S5*(6*r2^2-6*r2+1);             # Z11
+   W = W + c_vec(9)*S10*(4*r2-3)*(Xn^2-Yn^2);       # Z12
+   W = W + c_vec(10)*S10*(4*r2-3)*(2*Xn*Yn);        # Z13
+   W = W + c_vec(11)*S10*(Xn^4-6*Xn^2*Yn^2+Yn^4);   # Z14
+   W = W + c_vec(12)*S10*(4*Xn^3*Yn-4*Xn*Yn^3);     # Z15
+   p_matrix = aperture_mask*exp(-1i*2*pi*W);          # 与 v8 相同的符号约定
+   pupil = matrixdataset("pupil");
+   pupil.addparameter("ux",ux_pupil); pupil.addparameter("uy",uy_pupil);
+   pupil.addattribute("p",p_matrix);
+
+   # ---------- 光源（同 v8，只多了 scalar 开关）----------
+   source_z = z_min_boundary + 3*lambda0;
+   focus_z  = entrance_z - delta_z;
+   setnamed("source","injection axis","z-axis"); setnamed("source","direction","forward");
+   setnamed("source","x",0); setnamed("source","y",0);
+   setnamed("source","x span",domain_xy); setnamed("source","y span",domain_xy);
+   setnamed("source","z",source_z);
+   setnamed("source","wavelength start",lambda0); setnamed("source","wavelength stop",lambda0);
+   setnamed("source","polarization angle",pol_ang);
+   setnamed("source","source shape","Gaussian");
+   setnamed("source","use thin lens",1);
+   setnamed("source","use scalar approximation",0);   # 必须先关 scalar，NA 才是可设置的
+   setnamed("source","NA",NA_beam);
+   setnamed("source","fill lens",0);
+   select("source"); set("use custom pupil function",1); importdataset(pupil);
+   setnamed("source","distance from focus",-(focus_z-source_z));
+   # 薄透镜平面波数：第一个实际运行的 job 读一次文件默认值，之后每个 job 都显式设置（同 v16）
+   if (npw_default < 0) { npw_default = getnamed("source",NPW_NAME); ?"thin-lens " + NPW_NAME + " (file default) = " + num2str(npw_default); }
+   setnamed("source",NPW_NAME,npw_default);
+   npw_used = getnamed("source",NPW_NAME);
+
+   # ---------- mesh / monitor（同 v8）----------
+   mesh_z_span = thickness + 2*(buffer+mesh_safety_margin);
+   setnamed("mesh","enabled",1);
+   setnamed("mesh","x span",fine_span); setnamed("mesh","y span",fine_span); setnamed("mesh","z span",mesh_z_span);
+   setnamed("mesh","x",0); setnamed("mesh","y",0); setnamed("mesh","z",0);
+   setnamed("mesh","dx",dx_fixed); setnamed("mesh","dy",dx_fixed); setnamed("mesh","dz",dx_fixed);
+   setnamed("mesh_outer","enabled",1);
+   setnamed("mesh_outer","x span",2*monitor_half_fixed+100e-9); setnamed("mesh_outer","y span",2*monitor_half_fixed+100e-9);
+   setnamed("mesh_outer","z span",mesh_z_span+5e-9*wl_ratio);
+   setnamed("mesh_outer","x",0); setnamed("mesh_outer","y",0); setnamed("mesh_outer","z",0);
+   setnamed("mesh_outer","dx",mo_dx_fixed); setnamed("mesh_outer","dy",mo_dx_fixed); setnamed("mesh_outer","dz",mo_dx_fixed);
+   setnamed("monitor","override global monitor settings",1); setnamed("monitor","frequency points",1);
+   setnamed("monitor","x span",2*monitor_half_fixed); setnamed("monitor","y span",2*monitor_half_fixed);
+   setnamed("monitor","x",0); setnamed("monitor","y",0); setnamed("monitor","z",thickness/2+buffer);
+
+   run;
+
+   if (havedata("monitor","Ex") == 0) { n_fail=n_fail+1; ?"ERROR: no data, job " + num2str(job_id); } else {
+     Ex=getdata("monitor","Ex"); Ey=getdata("monitor","Ey"); Ez=getdata("monitor","Ez");
+     x=getdata("monitor","x"); y=getdata("monitor","y"); z=getdata("monitor","z"); f=getdata("monitor","f");
+     T_raw = transmission("monitor");
+     E_far = farfieldvector3d("monitor",1,res,res);
+     farfield_Ex=pinch(E_far,3,1); farfield_Ey=pinch(E_far,3,2); farfield_Ez=pinch(E_far,3,3);
+     ux=farfieldux("monitor",1,res,res); uy=farfielduy("monitor",1,res,res);
+     matlabsave(fname, Ex,Ey,Ez,x,y,z,f,T_raw, farfield_Ex,farfield_Ey,farfield_Ez,ux,uy,
+                d_target,thickness,delta_z,focus_z,NA_beam,lambda0,monitor_half_fixed,
+                n_mat,k_mat,use_pec,use_scalar,pol_ang,noll_inj,c_signed,block_id,mesh_div,dx_fixed,ell_e,
+                job_id,c_vec,fine_span,npw_mult,npw_used);
+     n_run=n_run+1;
+     ?"done " + num2str(ij) + "/" + num2str(n_total) + "  " + fname + "  d=" + num2str(d_target*1e9) + " nm  t=" + num2str(thickness*1e9) + " nm  T_raw=" + num2str(T_raw);
+   }
+  }
+ }
+}
+# 结束时把平面波数恢复成默认值并保存（同 v16/v17）
+if (npw_default > 0) {
+  switchtolayout; setnamed("source",NPW_NAME,npw_default); save;
+  ?"restored " + NPW_NAME + " = " + num2str(npw_default) + " and saved the project";
+}
+?"=== v20 finished: new=" + num2str(n_run) + " skipped=" + num2str(n_skip) + " failed=" + num2str(n_fail) + " ===";

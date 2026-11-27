@@ -1,0 +1,4 @@
+numpy
+scipy
+h5py
+# optional: matplotlib (overview figure written by data_processing/analyze_diameter_scan.py)

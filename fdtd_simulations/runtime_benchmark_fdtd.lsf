@@ -1,0 +1,152 @@
+# ============================================================================
+# PDI pinhole — FDTD 计算耗时评估（论文 Table computational_cost）
+# 基准针孔：Cr (0.71, 0.28)，d = 195 nm，t = 150 nm，Δz = 0，零注入，x 偏振。
+# 设置与 v16 / v17 / v20 完全相同（λ/12，精细区 640 nm，监视器 600 nm，conformal variant 1，PML 11λ）。
+# 用法：在 pinhole_template.fsp 里打开本脚本运行（需要 FDTD、rectangle、circle、source、mesh、mesh_outer、monitor 这些对象）。
+#   - 默认只算 1 次（NREP = 1），分三段计时：
+#       setup  ：设置几何、光源、导入光瞳（到 run 之前）
+#       solve  ：run（含划分网格、启动求解器、时域迭代、写结果）
+#       post   ：读监视器数据 + 远场投影 farfieldvector3d（501×501），即 v20 每个 job 的后处理
+#   - Zernike 拟合在 Python 里做，耗时为毫秒级，不计。
+#   - 计时用 now。now 返回的是毫秒，下面统一除以 1000 换成秒（第一版脚本误把它当成秒）。
+# 输出：bench_fdtd.txt（每次一行 + 中位数）和 bench_fdtd.mat。
+# 运行前请记录：CPU 型号、FDTD 使用的进程数 / 线程数（Resources 里的设置），以便和 Python 在相同条件下比较。
+# 运行后可在求解器日志（<文件名>_p0.log）里核对 "Elapsed time" 和内存占用。
+# ============================================================================
+
+NREP = 1;                        # 算一次即可（约 5–10 分钟）；想看波动可改成 3
+OUT_TXT = "bench_fdtd.txt";
+OUT_MAT = "bench_fdtd.mat";
+
+BC_PML = "PML";
+refinement_type = "conformal variant 1";
+lambda0 = 46.8e-9;  NA_beam = 0.25;  res = 501;
+wl_ratio = lambda0/13.5e-9;
+buffer = 10e-9*wl_ratio;  mesh_safety_margin = 5e-9*wl_ratio;
+accuracy_fixed = 3;  margin_lambda = 11;  FINE_SPAN = 640e-9;  MON_HALF = 600e-9;
+NPW_NAME = "number of plane waves";
+
+d_target = 195e-9; thickness = 150e-9; delta_z = 0; c_vec = zeros(1,12);
+n_mat = 0.71; k_mat = 0.28; pol_ang = 0;
+mesh_div = 12; dx_fixed = lambda0/mesh_div; mo_dx_fixed = 1.5*dx_fixed;
+a = d_target/2; monitor_half_fixed = MON_HALF;
+
+# ---------- 记录求解器资源设置（读不到就跳过）----------
+np_str = "?"; nt_str = "?";
+try { np_str = num2str(getresource("FDTD",1,"processes")); } catch(err1);
+try { nt_str = num2str(getresource("FDTD",1,"threads")); } catch(err2);
+if (fileexists(OUT_TXT)) { rm(OUT_TXT); }
+write(OUT_TXT, "FDTD benchmark: d195 t150 dz0 zero injection, lambda/12, NREP=" + num2str(NREP));
+write(OUT_TXT, "resource 1: processes=" + np_str + "  threads=" + nt_str);
+write(OUT_TXT, "rep  setup_s  solve_s  post_s  total_s  T_raw");
+
+npw_default = getnamed("source",NPW_NAME);
+t_setup = zeros(NREP,1); t_solve = zeros(NREP,1); t_post = zeros(NREP,1);
+
+for (ir=1:NREP) {
+  t0 = now;
+  switchtolayout;
+
+  # ---------- domain ----------
+  domain_xy = 2*(monitor_half_fixed*sqrt(2) + 250e-9);
+  if (domain_xy < 2.2e-6) { domain_xy = 2.2e-6; }
+  z_margin = margin_lambda*lambda0;
+  z_min_boundary = -(thickness/2 + z_margin);
+  z_max_boundary =   thickness/2 + z_margin;
+  entrance_z = -thickness/2;
+  setnamed("FDTD","x span",domain_xy); setnamed("FDTD","y span",domain_xy);
+  setnamed("FDTD","z span",z_max_boundary - z_min_boundary);
+  setnamed("FDTD","x",0); setnamed("FDTD","y",0); setnamed("FDTD","z",(z_max_boundary+z_min_boundary)/2);
+  setnamed("FDTD","mesh accuracy",accuracy_fixed); setnamed("FDTD","mesh refinement",refinement_type);
+  setnamed("FDTD","x min bc",BC_PML); setnamed("FDTD","x max bc",BC_PML);
+  setnamed("FDTD","y min bc",BC_PML); setnamed("FDTD","y max bc",BC_PML);
+  setnamed("FDTD","z min bc",BC_PML); setnamed("FDTD","z max bc",BC_PML);
+
+  # ---------- 材料与结构 ----------
+  mtag = "n"+num2str(round(n_mat*1e4))+"k"+num2str(round(k_mat*1e4));
+  matname = "PDI_" + mtag;
+  if (materialexists(matname) == 0) {
+    mt = addmaterial("(n,k) Material");
+    setmaterial(mt,"name",matname);
+    setmaterial(matname,"Refractive Index",n_mat);
+    setmaterial(matname,"Imaginary Refractive Index",k_mat);
+  }
+  setnamed("rectangle","material",matname);
+  setnamed("rectangle","x span",domain_xy*1.2); setnamed("rectangle","y span",domain_xy*1.2);
+  setnamed("rectangle","x",0); setnamed("rectangle","y",0); setnamed("rectangle","z",0);
+  setnamed("rectangle","z span",thickness); setnamed("rectangle","enabled",1);
+  setnamed("circle","make ellipsoid",0); setnamed("circle","radius",a);
+  setnamed("circle","z span",thickness);
+  setnamed("circle","x",0); setnamed("circle","y",0); setnamed("circle","z",0);
+  setnamed("circle","enabled",1);
+
+  # ---------- 光瞳（零注入，但仍走 custom pupil 流程，与正式算例一致）----------
+  n_pupil = 501;
+  ux_pupil = linspace(-NA_beam,NA_beam,n_pupil); uy_pupil = linspace(-NA_beam,NA_beam,n_pupil);
+  Ux_pupil = meshgridx(ux_pupil,uy_pupil); Uy_pupil = meshgridy(ux_pupil,uy_pupil);
+  aperture_mask = (sqrt(Ux_pupil^2+Uy_pupil^2) <= NA_beam);
+  W = 0*Ux_pupil;
+  p_matrix = aperture_mask*exp(-1i*2*pi*W);
+  pupil = matrixdataset("pupil");
+  pupil.addparameter("ux",ux_pupil); pupil.addparameter("uy",uy_pupil);
+  pupil.addattribute("p",p_matrix);
+
+  # ---------- 光源 ----------
+  source_z = z_min_boundary + 3*lambda0;
+  focus_z  = entrance_z - delta_z;
+  setnamed("source","injection axis","z-axis"); setnamed("source","direction","forward");
+  setnamed("source","x",0); setnamed("source","y",0);
+  setnamed("source","x span",domain_xy); setnamed("source","y span",domain_xy);
+  setnamed("source","z",source_z);
+  setnamed("source","wavelength start",lambda0); setnamed("source","wavelength stop",lambda0);
+  setnamed("source","polarization angle",pol_ang);
+  setnamed("source","source shape","Gaussian");
+  setnamed("source","use thin lens",1);
+  setnamed("source","use scalar approximation",0);
+  setnamed("source","NA",NA_beam);
+  setnamed("source","fill lens",0);
+  select("source"); set("use custom pupil function",1); importdataset(pupil);
+  setnamed("source","distance from focus",-(focus_z-source_z));
+  setnamed("source",NPW_NAME,npw_default);
+
+  # ---------- mesh / monitor ----------
+  mesh_z_span = thickness + 2*(buffer+mesh_safety_margin);
+  setnamed("mesh","enabled",1);
+  setnamed("mesh","x span",FINE_SPAN); setnamed("mesh","y span",FINE_SPAN); setnamed("mesh","z span",mesh_z_span);
+  setnamed("mesh","x",0); setnamed("mesh","y",0); setnamed("mesh","z",0);
+  setnamed("mesh","dx",dx_fixed); setnamed("mesh","dy",dx_fixed); setnamed("mesh","dz",dx_fixed);
+  setnamed("mesh_outer","enabled",1);
+  setnamed("mesh_outer","x span",2*monitor_half_fixed+100e-9); setnamed("mesh_outer","y span",2*monitor_half_fixed+100e-9);
+  setnamed("mesh_outer","z span",mesh_z_span+5e-9*wl_ratio);
+  setnamed("mesh_outer","x",0); setnamed("mesh_outer","y",0); setnamed("mesh_outer","z",0);
+  setnamed("mesh_outer","dx",mo_dx_fixed); setnamed("mesh_outer","dy",mo_dx_fixed); setnamed("mesh_outer","dz",mo_dx_fixed);
+  setnamed("monitor","override global monitor settings",1); setnamed("monitor","frequency points",1);
+  setnamed("monitor","x span",2*monitor_half_fixed); setnamed("monitor","y span",2*monitor_half_fixed);
+  setnamed("monitor","x",0); setnamed("monitor","y",0); setnamed("monitor","z",thickness/2+buffer);
+
+  t1 = now;
+  run;
+  t2 = now;
+
+  Ex = getdata("monitor","Ex"); Ey = getdata("monitor","Ey"); Ez = getdata("monitor","Ez");
+  T_raw = transmission("monitor");
+  E_far = farfieldvector3d("monitor",1,res,res);
+  ux = farfieldux("monitor",1,res,res); uy = farfielduy("monitor",1,res,res);
+  t3 = now;
+
+  t_setup(ir) = (t1-t0)/1000; t_solve(ir) = (t2-t1)/1000; t_post(ir) = (t3-t2)/1000;   # ms → s
+  msg = num2str(ir) + "  " + num2str(t_setup(ir)) + "  " + num2str(t_solve(ir)) + "  " + num2str(t_post(ir)) + "  " + num2str(t_setup(ir)+t_solve(ir)+t_post(ir)) + "  " + num2str(T_raw);
+  write(OUT_TXT, msg);
+  ?"rep " + msg;
+}
+
+# 中位数（NREP 为奇数时即中间值）
+ts = sort(t_setup); tv = sort(t_solve); tp = sort(t_post);
+im = ceil(NREP/2);
+med_setup = ts(im); med_solve = tv(im); med_post = tp(im);
+med_total = med_setup + med_solve + med_post;
+write(OUT_TXT, "median  " + num2str(med_setup) + "  " + num2str(med_solve) + "  " + num2str(med_post) + "  " + num2str(med_total));
+write(OUT_TXT, "289-case library estimate (h) = " + num2str(289*med_total/3600));
+?"FDTD median per case: " + num2str(med_total) + " s  (setup " + num2str(med_setup) + ", solve " + num2str(med_solve) + ", post " + num2str(med_post) + ")";
+matlabsave(OUT_MAT, t_setup, t_solve, t_post, med_setup, med_solve, med_post, med_total, NREP, T_raw);
+?"saved " + OUT_TXT + " and " + OUT_MAT + "  (project not saved; close without saving if you want the original .fsp untouched)";

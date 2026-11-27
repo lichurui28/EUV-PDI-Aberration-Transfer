@@ -1,0 +1,362 @@
+# ============================================================================
+# PDI pinhole — v17：二阶交叉系数全张量（164 个 job，每个 5–10 分钟，共约 14–27 小时）
+# 原文件名 euv_PDItheory_v16_tensor.lsf；2026-10-22 改名为 v17，避免和 v16 单模式批次混在一起
+#   （分析脚本按文件名里的 "_v16_" 分批次；旧版又把所有算例记成 noll_inj = −1、c_signed = 0，
+#    会被当成 v16 的零注入，污染 v16 的 H2 基准）。
+# 目的：用四角差分（式 5，h = 12 mλ）提取全部 66 对模式的二阶交叉系数 T_k(i,j)。
+#   · x 偏振 + 居中圆孔有两个镜面（x→−x、y→−y）。一对模式中只要有一个在某镜面下变号，
+#     四个符号组合就两两对应，只需跑两个（56 对）；两个都是全对称类（Z4、Z6、Z11、Z12、Z14 两两组合）的 10 对跑满四个。
+#   · job 0：零注入 R0（本批次偶部基准）；job 163：零注入 R1（最后再跑一次，检查长时间运行中设置没有漂移）。
+#   · 第 1 组（job 1–22，先跑）：关键 5 对（Z4×Z5、Z4×Z6、Z5×Z14、Z5×Z15、Z7×Z8）四角全跑，
+#     其中 4 对多出的 8 个角用来检验对称性推算；另加 Z4 单模式 ±12（与 v16 同一点，检查两个批次是否逐位一致）。
+#   · 第 2 组（job 23–162）：其余 61 对。
+# 设置与 v16 单模式完全相同（Cr d195 t150 dz0，x 偏振，λ/12，精细区 640 nm，监视器 600 nm，
+#   平面波数每个 job 显式设为文件默认值、结束时恢复并保存）。
+# 符号约定：与 v8/v16 相同，光瞳 p = exp(−i2πW)，表中 c 为"脚本约定"（正文 c = −c_脚本，T 不变号）。
+# 元数据：零注入 noll_inj = 0；单模式 noll_inj = j、c_signed = c；多模式 noll_inj = −2、c_signed = 最大 |c|；
+#   注入向量 c_vec（c4…c15，单位 λ）存进 .mat，summarize_fdtd_runs.py 展开成 cin4…cin15（mλ）。
+# 模型预测已事先固定：v16_predictions.json（SHA-256 见同名 .md；文件名沿用原计划）。
+# 文件名 euv_PDItheory_v17_Qnnn_n7100k2800_d195_t150_dz0_pol0_mon600.mat；已存在自动跳过；新建 STOP 文件可中途停止。
+# ============================================================================
+
+BC_PML = "PML";
+refinement_type = "conformal variant 1";
+lambda0 = 46.8e-9;  NA_beam = 0.25;  res = 501;
+wl_ratio = lambda0/13.5e-9;
+buffer = 10e-9*wl_ratio;  mesh_safety_margin = 5e-9*wl_ratio;
+dx_fixed = lambda0/12;  mo_dx_fixed = lambda0/8;  accuracy_fixed = 3;
+margin_lambda = 11;  FINE_SPAN = 640e-9;
+D_REF = 195e-9;  MON_HALF = 600e-9;
+file_prefix = "euv_PDItheory_v17";
+NPW_NAME = "number of plane waves";   # 与 v12、v16 相同
+npw_default = -1;
+
+# ---------------- job table：每行 [id, c4, c5, …, c15]（mλ，脚本约定，同 v8/v16）；R 零注入，K 四角全跑，S 单模式，P 两角 + 对称性 ----------------
+J = [
+   0,    0,    0,    0,    0,    0,    0,    0,    0,    0,    0,    0,    0;   # R0 零注入（本批次偶部基准）
+   1,   12,   12,    0,    0,    0,    0,    0,    0,    0,    0,    0,    0;   # K Z4+Z5+
+   2,   12,  -12,    0,    0,    0,    0,    0,    0,    0,    0,    0,    0;   # K Z4+Z5-
+   3,  -12,   12,    0,    0,    0,    0,    0,    0,    0,    0,    0,    0;   # K Z4-Z5+
+   4,  -12,  -12,    0,    0,    0,    0,    0,    0,    0,    0,    0,    0;   # K Z4-Z5-
+   5,   12,    0,   12,    0,    0,    0,    0,    0,    0,    0,    0,    0;   # K Z4+Z6+
+   6,   12,    0,  -12,    0,    0,    0,    0,    0,    0,    0,    0,    0;   # K Z4+Z6-
+   7,  -12,    0,   12,    0,    0,    0,    0,    0,    0,    0,    0,    0;   # K Z4-Z6+
+   8,  -12,    0,  -12,    0,    0,    0,    0,    0,    0,    0,    0,    0;   # K Z4-Z6-
+   9,    0,   12,    0,    0,    0,    0,    0,    0,    0,    0,   12,    0;   # K Z5+Z14+
+  10,    0,   12,    0,    0,    0,    0,    0,    0,    0,    0,  -12,    0;   # K Z5+Z14-
+  11,    0,  -12,    0,    0,    0,    0,    0,    0,    0,    0,   12,    0;   # K Z5-Z14+
+  12,    0,  -12,    0,    0,    0,    0,    0,    0,    0,    0,  -12,    0;   # K Z5-Z14-
+  13,    0,   12,    0,    0,    0,    0,    0,    0,    0,    0,    0,   12;   # K Z5+Z15+
+  14,    0,   12,    0,    0,    0,    0,    0,    0,    0,    0,    0,  -12;   # K Z5+Z15-
+  15,    0,  -12,    0,    0,    0,    0,    0,    0,    0,    0,    0,   12;   # K Z5-Z15+
+  16,    0,  -12,    0,    0,    0,    0,    0,    0,    0,    0,    0,  -12;   # K Z5-Z15-
+  17,    0,    0,    0,   12,   12,    0,    0,    0,    0,    0,    0,    0;   # K Z7+Z8+
+  18,    0,    0,    0,   12,  -12,    0,    0,    0,    0,    0,    0,    0;   # K Z7+Z8-
+  19,    0,    0,    0,  -12,   12,    0,    0,    0,    0,    0,    0,    0;   # K Z7-Z8+
+  20,    0,    0,    0,  -12,  -12,    0,    0,    0,    0,    0,    0,    0;   # K Z7-Z8-
+  21,   12,    0,    0,    0,    0,    0,    0,    0,    0,    0,    0,    0;   # S Z4+
+  22,  -12,    0,    0,    0,    0,    0,    0,    0,    0,    0,    0,    0;   # S Z4-
+  23,   12,    0,    0,   12,    0,    0,    0,    0,    0,    0,    0,    0;   # P Z4+Z7+
+  24,  -12,    0,    0,   12,    0,    0,    0,    0,    0,    0,    0,    0;   # P Z4-Z7+
+  25,   12,    0,    0,    0,   12,    0,    0,    0,    0,    0,    0,    0;   # P Z4+Z8+
+  26,  -12,    0,    0,    0,   12,    0,    0,    0,    0,    0,    0,    0;   # P Z4-Z8+
+  27,   12,    0,    0,    0,    0,   12,    0,    0,    0,    0,    0,    0;   # P Z4+Z9+
+  28,  -12,    0,    0,    0,    0,   12,    0,    0,    0,    0,    0,    0;   # P Z4-Z9+
+  29,   12,    0,    0,    0,    0,    0,   12,    0,    0,    0,    0,    0;   # P Z4+Z10+
+  30,  -12,    0,    0,    0,    0,    0,   12,    0,    0,    0,    0,    0;   # P Z4-Z10+
+  31,   12,    0,    0,    0,    0,    0,    0,   12,    0,    0,    0,    0;   # P Z4+Z11+
+  32,   12,    0,    0,    0,    0,    0,    0,  -12,    0,    0,    0,    0;   # P Z4+Z11-
+  33,  -12,    0,    0,    0,    0,    0,    0,   12,    0,    0,    0,    0;   # P Z4-Z11+
+  34,  -12,    0,    0,    0,    0,    0,    0,  -12,    0,    0,    0,    0;   # P Z4-Z11-
+  35,   12,    0,    0,    0,    0,    0,    0,    0,   12,    0,    0,    0;   # P Z4+Z12+
+  36,   12,    0,    0,    0,    0,    0,    0,    0,  -12,    0,    0,    0;   # P Z4+Z12-
+  37,  -12,    0,    0,    0,    0,    0,    0,    0,   12,    0,    0,    0;   # P Z4-Z12+
+  38,  -12,    0,    0,    0,    0,    0,    0,    0,  -12,    0,    0,    0;   # P Z4-Z12-
+  39,   12,    0,    0,    0,    0,    0,    0,    0,    0,   12,    0,    0;   # P Z4+Z13+
+  40,  -12,    0,    0,    0,    0,    0,    0,    0,    0,   12,    0,    0;   # P Z4-Z13+
+  41,   12,    0,    0,    0,    0,    0,    0,    0,    0,    0,   12,    0;   # P Z4+Z14+
+  42,   12,    0,    0,    0,    0,    0,    0,    0,    0,    0,  -12,    0;   # P Z4+Z14-
+  43,  -12,    0,    0,    0,    0,    0,    0,    0,    0,    0,   12,    0;   # P Z4-Z14+
+  44,  -12,    0,    0,    0,    0,    0,    0,    0,    0,    0,  -12,    0;   # P Z4-Z14-
+  45,   12,    0,    0,    0,    0,    0,    0,    0,    0,    0,    0,   12;   # P Z4+Z15+
+  46,  -12,    0,    0,    0,    0,    0,    0,    0,    0,    0,    0,   12;   # P Z4-Z15+
+  47,    0,   12,   12,    0,    0,    0,    0,    0,    0,    0,    0,    0;   # P Z5+Z6+
+  48,    0,   12,  -12,    0,    0,    0,    0,    0,    0,    0,    0,    0;   # P Z5+Z6-
+  49,    0,   12,    0,   12,    0,    0,    0,    0,    0,    0,    0,    0;   # P Z5+Z7+
+  50,    0,   12,    0,  -12,    0,    0,    0,    0,    0,    0,    0,    0;   # P Z5+Z7-
+  51,    0,   12,    0,    0,   12,    0,    0,    0,    0,    0,    0,    0;   # P Z5+Z8+
+  52,    0,   12,    0,    0,  -12,    0,    0,    0,    0,    0,    0,    0;   # P Z5+Z8-
+  53,    0,   12,    0,    0,    0,   12,    0,    0,    0,    0,    0,    0;   # P Z5+Z9+
+  54,    0,   12,    0,    0,    0,  -12,    0,    0,    0,    0,    0,    0;   # P Z5+Z9-
+  55,    0,   12,    0,    0,    0,    0,   12,    0,    0,    0,    0,    0;   # P Z5+Z10+
+  56,    0,   12,    0,    0,    0,    0,  -12,    0,    0,    0,    0,    0;   # P Z5+Z10-
+  57,    0,   12,    0,    0,    0,    0,    0,   12,    0,    0,    0,    0;   # P Z5+Z11+
+  58,    0,   12,    0,    0,    0,    0,    0,  -12,    0,    0,    0,    0;   # P Z5+Z11-
+  59,    0,   12,    0,    0,    0,    0,    0,    0,   12,    0,    0,    0;   # P Z5+Z12+
+  60,    0,   12,    0,    0,    0,    0,    0,    0,  -12,    0,    0,    0;   # P Z5+Z12-
+  61,    0,   12,    0,    0,    0,    0,    0,    0,    0,   12,    0,    0;   # P Z5+Z13+
+  62,    0,   12,    0,    0,    0,    0,    0,    0,    0,  -12,    0,    0;   # P Z5+Z13-
+  63,    0,    0,   12,   12,    0,    0,    0,    0,    0,    0,    0,    0;   # P Z6+Z7+
+  64,    0,    0,  -12,   12,    0,    0,    0,    0,    0,    0,    0,    0;   # P Z6-Z7+
+  65,    0,    0,   12,    0,   12,    0,    0,    0,    0,    0,    0,    0;   # P Z6+Z8+
+  66,    0,    0,  -12,    0,   12,    0,    0,    0,    0,    0,    0,    0;   # P Z6-Z8+
+  67,    0,    0,   12,    0,    0,   12,    0,    0,    0,    0,    0,    0;   # P Z6+Z9+
+  68,    0,    0,  -12,    0,    0,   12,    0,    0,    0,    0,    0,    0;   # P Z6-Z9+
+  69,    0,    0,   12,    0,    0,    0,   12,    0,    0,    0,    0,    0;   # P Z6+Z10+
+  70,    0,    0,  -12,    0,    0,    0,   12,    0,    0,    0,    0,    0;   # P Z6-Z10+
+  71,    0,    0,   12,    0,    0,    0,    0,   12,    0,    0,    0,    0;   # P Z6+Z11+
+  72,    0,    0,   12,    0,    0,    0,    0,  -12,    0,    0,    0,    0;   # P Z6+Z11-
+  73,    0,    0,  -12,    0,    0,    0,    0,   12,    0,    0,    0,    0;   # P Z6-Z11+
+  74,    0,    0,  -12,    0,    0,    0,    0,  -12,    0,    0,    0,    0;   # P Z6-Z11-
+  75,    0,    0,   12,    0,    0,    0,    0,    0,   12,    0,    0,    0;   # P Z6+Z12+
+  76,    0,    0,   12,    0,    0,    0,    0,    0,  -12,    0,    0,    0;   # P Z6+Z12-
+  77,    0,    0,  -12,    0,    0,    0,    0,    0,   12,    0,    0,    0;   # P Z6-Z12+
+  78,    0,    0,  -12,    0,    0,    0,    0,    0,  -12,    0,    0,    0;   # P Z6-Z12-
+  79,    0,    0,   12,    0,    0,    0,    0,    0,    0,   12,    0,    0;   # P Z6+Z13+
+  80,    0,    0,  -12,    0,    0,    0,    0,    0,    0,   12,    0,    0;   # P Z6-Z13+
+  81,    0,    0,   12,    0,    0,    0,    0,    0,    0,    0,   12,    0;   # P Z6+Z14+
+  82,    0,    0,   12,    0,    0,    0,    0,    0,    0,    0,  -12,    0;   # P Z6+Z14-
+  83,    0,    0,  -12,    0,    0,    0,    0,    0,    0,    0,   12,    0;   # P Z6-Z14+
+  84,    0,    0,  -12,    0,    0,    0,    0,    0,    0,    0,  -12,    0;   # P Z6-Z14-
+  85,    0,    0,   12,    0,    0,    0,    0,    0,    0,    0,    0,   12;   # P Z6+Z15+
+  86,    0,    0,  -12,    0,    0,    0,    0,    0,    0,    0,    0,   12;   # P Z6-Z15+
+  87,    0,    0,    0,   12,    0,   12,    0,    0,    0,    0,    0,    0;   # P Z7+Z9+
+  88,    0,    0,    0,   12,    0,  -12,    0,    0,    0,    0,    0,    0;   # P Z7+Z9-
+  89,    0,    0,    0,   12,    0,    0,   12,    0,    0,    0,    0,    0;   # P Z7+Z10+
+  90,    0,    0,    0,  -12,    0,    0,   12,    0,    0,    0,    0,    0;   # P Z7-Z10+
+  91,    0,    0,    0,   12,    0,    0,    0,   12,    0,    0,    0,    0;   # P Z7+Z11+
+  92,    0,    0,    0,   12,    0,    0,    0,  -12,    0,    0,    0,    0;   # P Z7+Z11-
+  93,    0,    0,    0,   12,    0,    0,    0,    0,   12,    0,    0,    0;   # P Z7+Z12+
+  94,    0,    0,    0,   12,    0,    0,    0,    0,  -12,    0,    0,    0;   # P Z7+Z12-
+  95,    0,    0,    0,   12,    0,    0,    0,    0,    0,   12,    0,    0;   # P Z7+Z13+
+  96,    0,    0,    0,  -12,    0,    0,    0,    0,    0,   12,    0,    0;   # P Z7-Z13+
+  97,    0,    0,    0,   12,    0,    0,    0,    0,    0,    0,   12,    0;   # P Z7+Z14+
+  98,    0,    0,    0,   12,    0,    0,    0,    0,    0,    0,  -12,    0;   # P Z7+Z14-
+  99,    0,    0,    0,   12,    0,    0,    0,    0,    0,    0,    0,   12;   # P Z7+Z15+
+ 100,    0,    0,    0,  -12,    0,    0,    0,    0,    0,    0,    0,   12;   # P Z7-Z15+
+ 101,    0,    0,    0,    0,   12,   12,    0,    0,    0,    0,    0,    0;   # P Z8+Z9+
+ 102,    0,    0,    0,    0,   12,  -12,    0,    0,    0,    0,    0,    0;   # P Z8+Z9-
+ 103,    0,    0,    0,    0,   12,    0,   12,    0,    0,    0,    0,    0;   # P Z8+Z10+
+ 104,    0,    0,    0,    0,   12,    0,  -12,    0,    0,    0,    0,    0;   # P Z8+Z10-
+ 105,    0,    0,    0,    0,   12,    0,    0,   12,    0,    0,    0,    0;   # P Z8+Z11+
+ 106,    0,    0,    0,    0,   12,    0,    0,  -12,    0,    0,    0,    0;   # P Z8+Z11-
+ 107,    0,    0,    0,    0,   12,    0,    0,    0,   12,    0,    0,    0;   # P Z8+Z12+
+ 108,    0,    0,    0,    0,   12,    0,    0,    0,  -12,    0,    0,    0;   # P Z8+Z12-
+ 109,    0,    0,    0,    0,   12,    0,    0,    0,    0,   12,    0,    0;   # P Z8+Z13+
+ 110,    0,    0,    0,    0,   12,    0,    0,    0,    0,  -12,    0,    0;   # P Z8+Z13-
+ 111,    0,    0,    0,    0,   12,    0,    0,    0,    0,    0,   12,    0;   # P Z8+Z14+
+ 112,    0,    0,    0,    0,   12,    0,    0,    0,    0,    0,  -12,    0;   # P Z8+Z14-
+ 113,    0,    0,    0,    0,   12,    0,    0,    0,    0,    0,    0,   12;   # P Z8+Z15+
+ 114,    0,    0,    0,    0,   12,    0,    0,    0,    0,    0,    0,  -12;   # P Z8+Z15-
+ 115,    0,    0,    0,    0,    0,   12,   12,    0,    0,    0,    0,    0;   # P Z9+Z10+
+ 116,    0,    0,    0,    0,    0,  -12,   12,    0,    0,    0,    0,    0;   # P Z9-Z10+
+ 117,    0,    0,    0,    0,    0,   12,    0,   12,    0,    0,    0,    0;   # P Z9+Z11+
+ 118,    0,    0,    0,    0,    0,   12,    0,  -12,    0,    0,    0,    0;   # P Z9+Z11-
+ 119,    0,    0,    0,    0,    0,   12,    0,    0,   12,    0,    0,    0;   # P Z9+Z12+
+ 120,    0,    0,    0,    0,    0,   12,    0,    0,  -12,    0,    0,    0;   # P Z9+Z12-
+ 121,    0,    0,    0,    0,    0,   12,    0,    0,    0,   12,    0,    0;   # P Z9+Z13+
+ 122,    0,    0,    0,    0,    0,  -12,    0,    0,    0,   12,    0,    0;   # P Z9-Z13+
+ 123,    0,    0,    0,    0,    0,   12,    0,    0,    0,    0,   12,    0;   # P Z9+Z14+
+ 124,    0,    0,    0,    0,    0,   12,    0,    0,    0,    0,  -12,    0;   # P Z9+Z14-
+ 125,    0,    0,    0,    0,    0,   12,    0,    0,    0,    0,    0,   12;   # P Z9+Z15+
+ 126,    0,    0,    0,    0,    0,  -12,    0,    0,    0,    0,    0,   12;   # P Z9-Z15+
+ 127,    0,    0,    0,    0,    0,    0,   12,   12,    0,    0,    0,    0;   # P Z10+Z11+
+ 128,    0,    0,    0,    0,    0,    0,   12,  -12,    0,    0,    0,    0;   # P Z10+Z11-
+ 129,    0,    0,    0,    0,    0,    0,   12,    0,   12,    0,    0,    0;   # P Z10+Z12+
+ 130,    0,    0,    0,    0,    0,    0,   12,    0,  -12,    0,    0,    0;   # P Z10+Z12-
+ 131,    0,    0,    0,    0,    0,    0,   12,    0,    0,   12,    0,    0;   # P Z10+Z13+
+ 132,    0,    0,    0,    0,    0,    0,   12,    0,    0,  -12,    0,    0;   # P Z10+Z13-
+ 133,    0,    0,    0,    0,    0,    0,   12,    0,    0,    0,   12,    0;   # P Z10+Z14+
+ 134,    0,    0,    0,    0,    0,    0,   12,    0,    0,    0,  -12,    0;   # P Z10+Z14-
+ 135,    0,    0,    0,    0,    0,    0,   12,    0,    0,    0,    0,   12;   # P Z10+Z15+
+ 136,    0,    0,    0,    0,    0,    0,   12,    0,    0,    0,    0,  -12;   # P Z10+Z15-
+ 137,    0,    0,    0,    0,    0,    0,    0,   12,   12,    0,    0,    0;   # P Z11+Z12+
+ 138,    0,    0,    0,    0,    0,    0,    0,   12,  -12,    0,    0,    0;   # P Z11+Z12-
+ 139,    0,    0,    0,    0,    0,    0,    0,  -12,   12,    0,    0,    0;   # P Z11-Z12+
+ 140,    0,    0,    0,    0,    0,    0,    0,  -12,  -12,    0,    0,    0;   # P Z11-Z12-
+ 141,    0,    0,    0,    0,    0,    0,    0,   12,    0,   12,    0,    0;   # P Z11+Z13+
+ 142,    0,    0,    0,    0,    0,    0,    0,  -12,    0,   12,    0,    0;   # P Z11-Z13+
+ 143,    0,    0,    0,    0,    0,    0,    0,   12,    0,    0,   12,    0;   # P Z11+Z14+
+ 144,    0,    0,    0,    0,    0,    0,    0,   12,    0,    0,  -12,    0;   # P Z11+Z14-
+ 145,    0,    0,    0,    0,    0,    0,    0,  -12,    0,    0,   12,    0;   # P Z11-Z14+
+ 146,    0,    0,    0,    0,    0,    0,    0,  -12,    0,    0,  -12,    0;   # P Z11-Z14-
+ 147,    0,    0,    0,    0,    0,    0,    0,   12,    0,    0,    0,   12;   # P Z11+Z15+
+ 148,    0,    0,    0,    0,    0,    0,    0,  -12,    0,    0,    0,   12;   # P Z11-Z15+
+ 149,    0,    0,    0,    0,    0,    0,    0,    0,   12,   12,    0,    0;   # P Z12+Z13+
+ 150,    0,    0,    0,    0,    0,    0,    0,    0,  -12,   12,    0,    0;   # P Z12-Z13+
+ 151,    0,    0,    0,    0,    0,    0,    0,    0,   12,    0,   12,    0;   # P Z12+Z14+
+ 152,    0,    0,    0,    0,    0,    0,    0,    0,   12,    0,  -12,    0;   # P Z12+Z14-
+ 153,    0,    0,    0,    0,    0,    0,    0,    0,  -12,    0,   12,    0;   # P Z12-Z14+
+ 154,    0,    0,    0,    0,    0,    0,    0,    0,  -12,    0,  -12,    0;   # P Z12-Z14-
+ 155,    0,    0,    0,    0,    0,    0,    0,    0,   12,    0,    0,   12;   # P Z12+Z15+
+ 156,    0,    0,    0,    0,    0,    0,    0,    0,  -12,    0,    0,   12;   # P Z12-Z15+
+ 157,    0,    0,    0,    0,    0,    0,    0,    0,    0,   12,   12,    0;   # P Z13+Z14+
+ 158,    0,    0,    0,    0,    0,    0,    0,    0,    0,   12,  -12,    0;   # P Z13+Z14-
+ 159,    0,    0,    0,    0,    0,    0,    0,    0,    0,   12,    0,   12;   # P Z13+Z15+
+ 160,    0,    0,    0,    0,    0,    0,    0,    0,    0,   12,    0,  -12;   # P Z13+Z15-
+ 161,    0,    0,    0,    0,    0,    0,    0,    0,    0,    0,   12,   12;   # P Z14+Z15+
+ 162,    0,    0,    0,    0,    0,    0,    0,    0,    0,    0,  -12,   12;   # P Z14-Z15+
+ 163,    0,    0,    0,    0,    0,    0,    0,    0,    0,    0,    0,    0    # R1 零注入（最后再跑一次）
+];
+n_total = size(J,1);
+?"=== PDI cross-term tensor v17 : " + num2str(n_total) + " jobs ===";
+
+n_run=0; n_skip=0; n_fail=0; abort_flag=0;
+
+for (ij=1:n_total) {
+ if (abort_flag==0) { if (fileexists("STOP")) { abort_flag=1; ?"STOP file detected."; } }
+ if (abort_flag==0) {
+
+  job_id=J(ij,1); c_vec=J(ij,2:13)*1e-3;          # c4..c15，单位 λ
+  n_mat=0.71; k_mat=0.28; thickness=150e-9; delta_z=0; pol_ang=0; use_scalar=0; use_pec=0;
+  block_id=17; mesh_div=12; ell_e=1; fine_span=FINE_SPAN; npw_mult=0;
+  # 注入类型：0 个非零 → 零注入；1 个 → 单模式；≥ 2 个 → 多模式（分析脚本据此区分）
+  nnz=0; j_one=0; c_one=0; c_max=0;
+  for (q=1:12) { if (abs(c_vec(q)) > 0) { nnz=nnz+1; j_one=q+3; c_one=c_vec(q); if (abs(c_vec(q)) > c_max) { c_max=abs(c_vec(q)); } } }
+  if (nnz==0) { noll_inj=0;  c_signed=0; }
+  if (nnz==1) { noll_inj=j_one; c_signed=c_one; }
+  if (nnz>=2) { noll_inj=-2; c_signed=c_max; }
+  dx_fixed = lambda0/mesh_div;  mo_dx_fixed = 1.5*dx_fixed;
+  d_target=D_REF; a=d_target/2; monitor_half_fixed=MON_HALF; xshift=0;
+
+  if (use_pec) { mtag="PEC"; } else { mtag="n"+num2str(round(n_mat*1e4))+"k"+num2str(round(k_mat*1e4)); }
+  jtag = num2str(job_id); if (job_id < 100) { jtag = "0" + jtag; } if (job_id < 10) { jtag = "0" + jtag; }
+  fname = file_prefix + "_Q" + jtag + "_" + mtag + "_d195_t150_dz0_pol0_mon" + num2str(round(monitor_half_fixed*1e9)) + ".mat";
+
+  if (fileexists(fname)) { n_skip=n_skip+1; ?"skip: " + fname; } else {
+
+   switchtolayout;
+
+   # ---------- domain（同 v8）----------
+   domain_xy = 2*(monitor_half_fixed*sqrt(2) + 250e-9);
+   if (domain_xy < 2.2e-6) { domain_xy = 2.2e-6; }
+   z_margin = margin_lambda*lambda0;
+   z_min_boundary = -(thickness/2 + z_margin);
+   z_max_boundary =   thickness/2 + z_margin;
+   domain_z_span = z_max_boundary - z_min_boundary;
+   entrance_z = -thickness/2;
+   setnamed("FDTD","x span",domain_xy); setnamed("FDTD","y span",domain_xy);
+   setnamed("FDTD","z span",domain_z_span);
+   setnamed("FDTD","x",0); setnamed("FDTD","y",0); setnamed("FDTD","z",(z_max_boundary+z_min_boundary)/2);
+   setnamed("FDTD","mesh accuracy",accuracy_fixed); setnamed("FDTD","mesh refinement",refinement_type);
+   setnamed("FDTD","x min bc",BC_PML); setnamed("FDTD","x max bc",BC_PML);
+   setnamed("FDTD","y min bc",BC_PML); setnamed("FDTD","y max bc",BC_PML);
+   setnamed("FDTD","z min bc",BC_PML); setnamed("FDTD","z max bc",BC_PML);
+
+   # ---------- 材料 ----------
+   if (use_pec) {
+     setnamed("rectangle","material","PEC (Perfect Electrical Conductor)");
+   } else {
+     matname = "PDI_" + mtag;
+     if (materialexists(matname) == 0) {
+       mt = addmaterial("(n,k) Material");
+       setmaterial(mt,"name",matname);
+       setmaterial(matname,"Refractive Index",n_mat);
+       setmaterial(matname,"Imaginary Refractive Index",k_mat);
+     }
+     setnamed("rectangle","material",matname);
+   }
+   ?"job " + num2str(job_id) + ": membrane material = " + getnamed("rectangle","material");
+
+   # ---------- 结构（同 v8）----------
+   setnamed("rectangle","x span",domain_xy*1.2); setnamed("rectangle","y span",domain_xy*1.2);
+   setnamed("rectangle","x",0); setnamed("rectangle","y",0); setnamed("rectangle","z",0);
+   setnamed("rectangle","z span",thickness); setnamed("rectangle","enabled",1);
+   if (ell_e == 1) {
+     setnamed("circle","make ellipsoid",0); setnamed("circle","radius",a);
+   } else {
+     setnamed("circle","make ellipsoid",1);
+     setnamed("circle","radius",a/sqrt(ell_e));      # x 半轴
+     setnamed("circle","radius 2",a*sqrt(ell_e));    # y 半轴
+   }
+   setnamed("circle","z span",thickness);
+   setnamed("circle","x",0); setnamed("circle","y",0); setnamed("circle","z",0);
+   setnamed("circle","enabled",1);
+
+   # ---------- 光瞳（同 v8，加入 Z4）----------
+   n_pupil=501;
+   ux_pupil=linspace(-NA_beam,NA_beam,n_pupil); uy_pupil=linspace(-NA_beam,NA_beam,n_pupil);
+   Ux_pupil=meshgridx(ux_pupil,uy_pupil); Uy_pupil=meshgridy(ux_pupil,uy_pupil);
+   aperture_mask=(sqrt(Ux_pupil^2+Uy_pupil^2) <= NA_beam);
+   Xn=Ux_pupil/NA_beam; Yn=Uy_pupil/NA_beam; r2=Xn^2+Yn^2;
+   S3=sqrt(3); S6=sqrt(6); S8=sqrt(8); S5=sqrt(5); S10=sqrt(10);
+   # 多模式同时注入：W = Σ c_j Z_j
+   W = 0*Xn;
+   W = W + c_vec(1)*S3*(2*r2-1);                    # Z4
+   W = W + c_vec(2)*S6*2*Xn*Yn;                     # Z5
+   W = W + c_vec(3)*S6*(Xn^2-Yn^2);                 # Z6
+   W = W + c_vec(4)*S8*(3*r2-2)*Yn;                 # Z7
+   W = W + c_vec(5)*S8*(3*r2-2)*Xn;                 # Z8
+   W = W + c_vec(6)*S8*(3*Xn^2*Yn-Yn^3);            # Z9
+   W = W + c_vec(7)*S8*(Xn^3-3*Xn*Yn^2);            # Z10
+   W = W + c_vec(8)*S5*(6*r2^2-6*r2+1);             # Z11
+   W = W + c_vec(9)*S10*(4*r2-3)*(Xn^2-Yn^2);       # Z12
+   W = W + c_vec(10)*S10*(4*r2-3)*(2*Xn*Yn);        # Z13
+   W = W + c_vec(11)*S10*(Xn^4-6*Xn^2*Yn^2+Yn^4);   # Z14
+   W = W + c_vec(12)*S10*(4*Xn^3*Yn-4*Xn*Yn^3);     # Z15
+   p_matrix = aperture_mask*exp(-1i*2*pi*W);          # 与 v8 相同的符号约定
+   pupil = matrixdataset("pupil");
+   pupil.addparameter("ux",ux_pupil); pupil.addparameter("uy",uy_pupil);
+   pupil.addattribute("p",p_matrix);
+
+   # ---------- 光源（同 v8，只多了 scalar 开关）----------
+   source_z = z_min_boundary + 3*lambda0;
+   focus_z  = entrance_z - delta_z;
+   setnamed("source","injection axis","z-axis"); setnamed("source","direction","forward");
+   setnamed("source","x",0); setnamed("source","y",0);
+   setnamed("source","x span",domain_xy); setnamed("source","y span",domain_xy);
+   setnamed("source","z",source_z);
+   setnamed("source","wavelength start",lambda0); setnamed("source","wavelength stop",lambda0);
+   setnamed("source","polarization angle",pol_ang);
+   setnamed("source","source shape","Gaussian");
+   setnamed("source","use thin lens",1);
+   setnamed("source","use scalar approximation",0);   # 必须先关 scalar，NA 才是可设置的
+   setnamed("source","NA",NA_beam);
+   setnamed("source","fill lens",0);
+   select("source"); set("use custom pupil function",1); importdataset(pupil);
+   setnamed("source","distance from focus",-(focus_z-source_z));
+   # 薄透镜平面波数：第一个实际运行的 job 读一次文件默认值，之后每个 job 都显式设置（同 v16）
+   if (npw_default < 0) { npw_default = getnamed("source",NPW_NAME); ?"thin-lens " + NPW_NAME + " (file default) = " + num2str(npw_default); }
+   setnamed("source",NPW_NAME,npw_default);
+   npw_used = getnamed("source",NPW_NAME);
+
+   # ---------- mesh / monitor（同 v8）----------
+   mesh_z_span = thickness + 2*(buffer+mesh_safety_margin);
+   setnamed("mesh","enabled",1);
+   setnamed("mesh","x span",fine_span); setnamed("mesh","y span",fine_span); setnamed("mesh","z span",mesh_z_span);
+   setnamed("mesh","x",0); setnamed("mesh","y",0); setnamed("mesh","z",0);
+   setnamed("mesh","dx",dx_fixed); setnamed("mesh","dy",dx_fixed); setnamed("mesh","dz",dx_fixed);
+   setnamed("mesh_outer","enabled",1);
+   setnamed("mesh_outer","x span",2*monitor_half_fixed+100e-9); setnamed("mesh_outer","y span",2*monitor_half_fixed+100e-9);
+   setnamed("mesh_outer","z span",mesh_z_span+5e-9*wl_ratio);
+   setnamed("mesh_outer","x",0); setnamed("mesh_outer","y",0); setnamed("mesh_outer","z",0);
+   setnamed("mesh_outer","dx",mo_dx_fixed); setnamed("mesh_outer","dy",mo_dx_fixed); setnamed("mesh_outer","dz",mo_dx_fixed);
+   setnamed("monitor","override global monitor settings",1); setnamed("monitor","frequency points",1);
+   setnamed("monitor","x span",2*monitor_half_fixed); setnamed("monitor","y span",2*monitor_half_fixed);
+   setnamed("monitor","x",0); setnamed("monitor","y",0); setnamed("monitor","z",thickness/2+buffer);
+
+   run;
+
+   if (havedata("monitor","Ex") == 0) { n_fail=n_fail+1; ?"ERROR: no data, job " + num2str(job_id); } else {
+     Ex=getdata("monitor","Ex"); Ey=getdata("monitor","Ey"); Ez=getdata("monitor","Ez");
+     x=getdata("monitor","x"); y=getdata("monitor","y"); z=getdata("monitor","z"); f=getdata("monitor","f");
+     T_raw = transmission("monitor");
+     E_far = farfieldvector3d("monitor",1,res,res);
+     farfield_Ex=pinch(E_far,3,1); farfield_Ey=pinch(E_far,3,2); farfield_Ez=pinch(E_far,3,3);
+     ux=farfieldux("monitor",1,res,res); uy=farfielduy("monitor",1,res,res);
+     matlabsave(fname, Ex,Ey,Ez,x,y,z,f,T_raw, farfield_Ex,farfield_Ey,farfield_Ez,ux,uy,
+                d_target,thickness,delta_z,focus_z,NA_beam,lambda0,monitor_half_fixed,
+                n_mat,k_mat,use_pec,use_scalar,pol_ang,noll_inj,c_signed,block_id,mesh_div,dx_fixed,ell_e,
+                job_id,c_vec,fine_span,npw_mult,npw_used);
+     n_run=n_run+1;
+     ?"done " + num2str(ij) + "/" + num2str(n_total) + "  " + fname + "  T_raw=" + num2str(T_raw);
+   }
+  }
+ }
+}
+# 结束时把平面波数恢复成默认值并保存（同 v16）
+if (npw_default > 0) {
+  switchtolayout; setnamed("source",NPW_NAME,npw_default); save;
+  ?"restored " + NPW_NAME + " = " + num2str(npw_default) + " and saved the project";
+}
+?"=== v17 finished: new=" + num2str(n_run) + " skipped=" + num2str(n_skip) + " failed=" + num2str(n_fail) + " ===";
